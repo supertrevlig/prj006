@@ -3,7 +3,7 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
 	worker: {
-		name: "prj006",
+		name: "neon-labyrinth",
 		compatibilityDate: "2026-12-07",
 		entrypoint,
 		env: {

@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Neon Labyrinth</title>
+		<meta
+			name="description"
+			content="Find the portal hidden in a procedurally generated 3D neon maze"
+		/>
+		<link
+			rel="icon"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305070e'/%3E%3Cellipse cx='32' cy='32' rx='18' ry='22' fill='none' stroke='%233fe7ff' stroke-width='5'/%3E%3Cellipse cx='32' cy='32' rx='8' ry='14' fill='%23ff4fd8'/%3E%3C/svg%3E"
+		/>
+		<style>
+			:root {
+				--background: #05070e;
+				--foreground: #d6f4ff;
+				--accent: #3fe7ff;
+				--accent2: #ff4fd8;
+				--muted: #173547;
+				--red: #ff5c7a;
+				--green: #62ffc9;
+				--yellow: #ffe36b;
+				--blue: #4f8dff;
+			}
+			html,
+			body {
+				margin: 0;
+				height: 100%;
+				overflow: hidden;
+				background: var(--background);
+				color: var(--foreground);
+				font-family: ui-monospace, "JetBrainsMono Nerd Font", "SF Mono", monospace;
+			}
+			canvas {
+				display: block;
+			}
+			button {
+				font: inherit;
+			}
+
+			#fx,
+			#vignette,
+			#flash {
+				position: fixed;
+				inset: 0;
+				pointer-events: none;
+			}
+			#fx {
+				background: repeating-linear-gradient(
+					0deg,
+					rgba(210, 250, 255, 0.05) 0 1px,
+					transparent 1px 3px
+				);
+				mix-blend-mode: overlay;
+				opacity: 0.5;
+				z-index: 3;
+			}
+			#vignette {
+				background: radial-gradient(ellipse at center, transparent 38%, rgba(0, 0, 0, 0.72) 100%);
+				z-index: 4;
+			}
+			#flash {
+				background: radial-gradient(circle at center, var(--accent2) 0%, transparent 62%);
+				opacity: 0;
+				transition: opacity 0.22s ease-out;
+				z-index: 5;
+			}
+			#flash.on {
+				opacity: 0.85;
+			}
+
+			#hud {
+				position: fixed;
+				inset: 0;
+				pointer-events: none;
+				z-index: 6;
+				opacity: 0;
+				transition: opacity 0.35s;
+			}
+			body.playing #hud,
+			body.paused #hud {
+				opacity: 1;
+			}
+
+			.panel {
+				position: absolute;
+				padding: 12px 16px;
+				border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+				background: color-mix(in srgb, var(--background) 72%, transparent);
+				backdrop-filter: blur(4px);
+				clip-path: polygon(
+					0 0,
+					calc(100% - 14px) 0,
+					100% 14px,
+					100% 100%,
+					14px 100%,
+					0 calc(100% - 14px)
+				);
+				box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 12%, transparent);
+			}
+			.label {
+				display: block;
+				font-size: 10px;
+				letter-spacing: 3px;
+				color: color-mix(in srgb, var(--foreground) 48%, transparent);
+			}
+			.status {
+				top: 20px;
+				left: 22px;
+				min-width: 210px;
+			}
+			.status #timer {
+				display: block;
+				font-size: 38px;
+				line-height: 1.05;
+				letter-spacing: 2px;
+				color: var(--accent);
+				text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 55%, transparent);
+			}
+			.status .sub {
+				display: block;
+				margin-top: 4px;
+				font-size: 12px;
+				letter-spacing: 2px;
+				color: color-mix(in srgb, var(--foreground) 62%, transparent);
+			}
+			.status .sub span {
+				color: var(--foreground);
+			}
+
+			.mapbox {
+				top: 20px;
+				right: 22px;
+				padding: 10px 12px 12px;
+				text-align: right;
+			}
+			#map {
+				display: block;
+				width: 152px;
+				height: 152px;
+				margin-top: 8px;
+				border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+				background: color-mix(in srgb, var(--background) 82%, transparent);
+			}
+
+			.foot {
+				left: 22px;
+				bottom: 22px;
+				display: flex;
+				align-items: flex-end;
+				gap: 26px;
+			}
+			.signal {
+				display: flex;
+				flex-direction: column;
+				gap: 6px;
+			}
+			#bars {
+				display: flex;
+				gap: 3px;
+				height: 14px;
+			}
+			#bars i {
+				width: 7px;
+				background: color-mix(in srgb, var(--foreground) 14%, transparent);
+				transition:
+					background 0.2s,
+					box-shadow 0.2s;
+			}
+			#bars i.on {
+				background: var(--accent);
+				box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 70%, transparent);
+			}
+			#bars i.hot {
+				background: var(--accent2);
+				box-shadow: 0 0 11px color-mix(in srgb, var(--accent2) 80%, transparent);
+			}
+
+			.screen {
+				position: fixed;
+				inset: 0;
+				z-index: 8;
+				display: none;
+				place-items: center;
+				text-align: center;
+				padding: 24px;
+				background: color-mix(in srgb, var(--background) 62%, transparent);
+				backdrop-filter: blur(2px);
+			}
+			.screen.show {
+				display: grid;
+			}
+			.card {
+				position: relative;
+				max-width: 640px;
+				padding: 34px 46px 30px;
+				border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+				background: color-mix(in srgb, var(--background) 90%, transparent);
+				clip-path: polygon(
+					0 0,
+					calc(100% - 22px) 0,
+					100% 22px,
+					100% 100%,
+					22px 100%,
+					0 calc(100% - 22px)
+				);
+				box-shadow:
+					0 0 60px color-mix(in srgb, var(--accent) 10%, transparent),
+					inset 0 0 40px color-mix(in srgb, var(--accent) 5%, transparent);
+			}
+			.eyebrow {
+				display: block;
+				margin-bottom: 14px;
+				font-size: 11px;
+				letter-spacing: 4px;
+				color: var(--accent2);
+			}
+			h1 {
+				margin: 0 0 18px;
+				font-size: 62px;
+				line-height: 0.95;
+				letter-spacing: 6px;
+				color: var(--accent);
+				text-shadow: 0 0 26px color-mix(in srgb, var(--accent) 45%, transparent);
+			}
+			h1 .dimword {
+				color: color-mix(in srgb, var(--foreground) 72%, transparent);
+				text-shadow: none;
+			}
+			.lead {
+				margin: 0 auto 16px;
+				max-width: 460px;
+				font-size: 16px;
+				line-height: 1.55;
+				color: color-mix(in srgb, var(--foreground) 78%, transparent);
+			}
+			.controls {
+				font-size: 15px;
+				letter-spacing: 1px;
+				color: color-mix(in srgb, var(--foreground) 82%, transparent);
+			}
+			.key {
+				display: inline-block;
+				min-width: 20px;
+				padding: 2px 6px;
+				border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+				color: var(--accent);
+				font-size: 0.92em;
+				line-height: 1.3;
+			}
+			.dim {
+				color: color-mix(in srgb, var(--foreground) 48%, transparent);
+				font-size: 13px;
+				letter-spacing: 1px;
+			}
+			.accent {
+				color: var(--accent2);
+				letter-spacing: 2px;
+			}
+
+			#start,
+			#again {
+				margin: 22px 0 14px;
+				padding: 12px 26px;
+				border: 1px solid var(--accent);
+				background: color-mix(in srgb, var(--accent) 12%, transparent);
+				color: var(--accent);
+				letter-spacing: 3px;
+				font-size: 13px;
+				cursor: pointer;
+				clip-path: polygon(
+					0 0,
+					calc(100% - 10px) 0,
+					100% 10px,
+					100% 100%,
+					10px 100%,
+					0 calc(100% - 10px)
+				);
+				transition:
+					background 0.15s,
+					box-shadow 0.15s;
+			}
+			#start:hover,
+			#again:hover,
+			#start:focus-visible,
+			#again:focus-visible {
+				background: color-mix(in srgb, var(--accent) 26%, transparent);
+				box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 30%, transparent);
+				outline: none;
+			}
+			#over {
+				background: color-mix(in srgb, var(--background) 96%, transparent);
+				backdrop-filter: blur(6px);
+			}
+			#over .card {
+				background: var(--background);
+			}
+			#over-detail {
+				margin: 0 0 8px;
+				font-size: 18px;
+			}
+			#over-best {
+				min-height: 20px;
+				margin: 0;
+				font-size: 15px;
+			}
+
+			#help table {
+				margin: 14px auto 18px;
+				border-spacing: 22px 7px;
+				text-align: left;
+				font-size: 15px;
+			}
+			#help td:last-child {
+				color: color-mix(in srgb, var(--foreground) 70%, transparent);
+			}
+
+			#touch {
+				display: none;
+			}
+			@media (hover: none) and (pointer: coarse) {
+				body.playing #touch {
+					position: fixed;
+					left: 0;
+					right: 0;
+					bottom: 18px;
+					z-index: 7;
+					display: flex;
+					justify-content: center;
+					align-items: center;
+					gap: 14px;
+					pointer-events: none;
+				}
+				#touch button {
+					width: 62px;
+					height: 62px;
+					border-radius: 50%;
+					border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+					background: color-mix(in srgb, var(--background) 70%, transparent);
+					color: var(--accent);
+					font-size: 22px;
+					pointer-events: auto;
+					touch-action: none;
+					user-select: none;
+					-webkit-user-select: none;
+				}
+				#touch .col {
+					display: flex;
+					flex-direction: column;
+					gap: 8px;
+				}
+				#touch .col button {
+					width: 56px;
+					height: 56px;
+					font-size: 18px;
+				}
+				.foot {
+					bottom: 96px;
+				}
+				.mapbox {
+					transform: scale(0.82);
+					transform-origin: top right;
+				}
+				.status {
+					transform: scale(0.82);
+					transform-origin: top left;
+				}
+			}
+			@media (max-width: 640px) {
+				h1 {
+					font-size: 40px;
+					letter-spacing: 3px;
+				}
+				.card {
+					padding: 26px 22px 24px;
+				}
+				.lead {
+					font-size: 14px;
+				}
+				.screen {
+					padding: 14px;
+				}
+				.mapbox {
+					transform: scale(0.72);
+					transform-origin: top right;
+				}
+				.status {
+					transform: scale(0.72);
+					transform-origin: top left;
+				}
+				.foot {
+					display: none;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<div id="fx"></div>
+		<div id="vignette"></div>
+		<div id="flash"></div>
+
+		<div id="hud">
+			<div class="panel status">
+				<span class="label">EXIT PROTOCOL</span>
+				<span id="timer">0:00.0</span>
+				<span class="sub">BEST <span id="best">—</span></span>
+			</div>
+			<div class="panel mapbox">
+				<span class="label">SECTOR MAP</span>
+				<canvas id="map" width="152" height="152"></canvas>
+			</div>
+			<div class="panel foot">
+				<div class="signal">
+					<span class="label">PORTAL SIGNAL</span>
+					<div id="bars"></div>
+				</div>
+				<span class="label">STEPS <span id="steps" style="color: var(--foreground)">0</span></span>
+			</div>
+		</div>
+
+		<div id="title" class="screen show">
+			<div class="card">
+				<span class="eyebrow">SECTOR 07 // EXIT PROTOCOL</span>
+				<h1>NEON<br /><span class="dimword">LABYRINTH</span></h1>
+				<p class="lead">
+					A portal is hidden somewhere in the grid. Walk the corridors, read the signal, and find
+					the way out. The faster you escape, the better your time.
+				</p>
+				<p class="controls">
+					<span class="key">↑</span> <span class="key">↓</span> walk · <span class="key">←</span>
+					<span class="key">→</span> turn · <span class="key">Esc</span> pause
+				</p>
+				<p class="dim">BEST TIME <span id="title-best">—</span></p>
+				<button id="start">ENTER THE LABYRINTH</button>
+				<p class="dim">
+					or press <span class="key">Space</span> · <span class="key">?</span> for the field manual
+				</p>
+			</div>
+		</div>
+
+		<div id="paused" class="screen">
+			<div class="card">
+				<span class="eyebrow">SYSTEM HOLD</span>
+				<h1>PAUSED</h1>
+				<p>Press <span class="key">Esc</span> to resume</p>
+				<p class="dim">
+					Press <span class="key">R</span> for a new labyrinth · <span class="key">M</span> sound ·
+					<span class="key">?</span> controls
+				</p>
+			</div>
+		</div>
+
+		<div id="over" class="screen">
+			<div class="card">
+				<span class="eyebrow">PORTAL TRANSIT COMPLETE</span>
+				<h1 id="over-title">PORTAL REACHED</h1>
+				<p id="over-detail"></p>
+				<p id="over-best" class="accent"></p>
+				<button id="again">NEW LABYRINTH</button>
+				<p class="dim">or press <span class="key">Space</span></p>
+			</div>
+		</div>
+
+		<div id="help" class="screen">
+			<div class="card">
+				<span class="eyebrow">FIELD MANUAL</span>
+				<h1>CONTROLS</h1>
+				<table>
+					<tr>
+						<td class="key">↑ / W</td>
+						<td>Walk forward</td>
+					</tr>
+					<tr>
+						<td class="key">↓ / S</td>
+						<td>Walk backward</td>
+					</tr>
+					<tr>
+						<td class="key">← → / A D</td>
+						<td>Turn 90°</td>
+					</tr>
+					<tr>
+						<td class="key">Esc / P</td>
+						<td>Pause · resume</td>
+					</tr>
+					<tr>
+						<td class="key">M</td>
+						<td>Sound on or off</td>
+					</tr>
+					<tr>
+						<td class="key">R</td>
+						<td>New labyrinth (paused)</td>
+					</tr>
+					<tr>
+						<td class="key">?</td>
+						<td>This manual</td>
+					</tr>
+				</table>
+				<p class="dim">
+					Read the portal signal: brighter means the portal is closer. Press any key to close.
+				</p>
+			</div>
+		</div>
+
+		<div id="touch">
+			<button data-code="ArrowLeft" aria-label="Turn left">◀</button>
+			<div class="col">
+				<button data-code="ArrowUp" aria-label="Walk forward">▲</button>
+				<button data-code="ArrowDown" aria-label="Walk backward">▼</button>
+			</div>
+			<button data-code="ArrowRight" aria-label="Turn right">▶</button>
+		</div>
+
+		<script src="/three.min.js"></script>
+		<script src="/game.js"></script>
+	</body>
+</html>
